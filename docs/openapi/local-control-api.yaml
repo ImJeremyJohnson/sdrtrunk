@@ -8,7 +8,7 @@ info:
     while preserving the safety model: localhost binding, token-gated API
     surfaces, validation before mutation, audit records, and no secret leakage.
     Every path answers 403 when the Host header is not a loopback name, or when a
-    browser sends the request from a page other than the API's own.
+    browser marks the request as coming from a page other than the API's own.
 servers:
   - url: http://127.0.0.1:9997
     description: Default local API listener when explicitly enabled

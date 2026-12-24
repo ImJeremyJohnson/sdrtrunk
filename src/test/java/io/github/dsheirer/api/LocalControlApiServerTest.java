@@ -41,6 +41,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class LocalControlApiServerTest
@@ -107,6 +108,14 @@ class LocalControlApiServerTest
         HttpResponse<String> error = send("POST", "/api/v1/channels/bad%0Aid/start?dry_run=false", null);
         assertEquals(400, error.statusCode());
         assertEquals("bad_request", new ObjectMapper().readTree(error.body()).get("error").asText());
+    }
+
+    @Test
+    void refusesToStartOnAHostThatIsNotLoopback()
+    {
+        mServer = new LocalControlApiServer(new LocalControlApiConfig(true, "0.0.0.0", 0, null), () -> "sdrtrunk");
+
+        assertThrows(IOException.class, () -> mServer.start());
     }
 
     @Test

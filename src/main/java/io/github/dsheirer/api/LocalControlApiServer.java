@@ -146,7 +146,8 @@ public class LocalControlApiServer
      * Refuses requests that a web page in a local browser sends here: through a host name that was pointed at this
      * machine (DNS rebinding), or directly from a page with another origin. That includes a page served by another
      * program on this machine, because its port differs. A browser sends Origin with every POST, but not with a plain
-     * GET such as an image. Current browsers mark those with Sec-Fetch-Site; older ones don't, and such a GET passes.
+     * GET such as an image. Current browsers mark those with Sec-Fetch-Site, but older ones don't, and none do when the
+     * configured host is a custom name. Such a GET passes. It changes nothing, and the page can't read the answer.
      */
     private boolean isLocalRequest(HttpExchange exchange)
     {
