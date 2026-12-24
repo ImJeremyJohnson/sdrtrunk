@@ -18,6 +18,7 @@
  */
 package io.github.dsheirer.api;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.github.dsheirer.api.model.ApiAliasList;
 import io.github.dsheirer.api.model.ApiAuditRecord;
 import io.github.dsheirer.api.model.ApiBroadcastConfiguration;
@@ -27,10 +28,12 @@ import io.github.dsheirer.api.model.ApiModelResponse;
 import io.github.dsheirer.api.model.ApiRuntimeSummary;
 import io.github.dsheirer.api.model.ApiTuner;
 import java.io.IOException;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -76,6 +79,53 @@ class LocalControlApiServerTest
         assertEquals(401, send("GET", "/api/v1/status", null).statusCode());
         assertEquals(401, send("GET", "/api/v1/status", "wrong-token").statusCode());
         assertEquals(200, send("GET", "/api/v1/status", "super-secret-token").statusCode());
+    }
+
+    @Test
+    void bearerSchemeIsCaseInsensitiveAndTheWholeTokenMustMatch() throws Exception
+    {
+        mServer = startServer("super-secret-token");
+
+        assertEquals(200, rawStatus("GET /api/v1/status", "127.0.0.1", "Authorization: bearer super-secret-token"));
+        assertEquals(200, rawStatus("GET /api/v1/status", "127.0.0.1", "Authorization: BEARER super-secret-token"));
+        assertEquals(401, rawStatus("GET /api/v1/status", "127.0.0.1", "Authorization: Basic super-secret-token"));
+        assertEquals(401, rawStatus("GET /api/v1/status", "127.0.0.1", "Authorization: Bearer super-secret-toke"));
+        assertEquals(401, rawStatus("GET /api/v1/status", "127.0.0.1", "Authorization: Bearer super-secret-token2"));
+    }
+
+    @Test
+    void controlCharactersInValuesStayValidJson() throws Exception
+    {
+        String name = "sdr\"trunk\\\n\t\u0001";
+        mServer = new LocalControlApiServer(new LocalControlApiConfig(true, "127.0.0.1", 0, null), () -> name,
+            new FakeModelProvider());
+        mServer.start();
+
+        HttpResponse<String> status = send("GET", "/api/v1/status", null);
+        assertEquals(name, new ObjectMapper().readTree(status.body()).get("application").asText());
+
+        HttpResponse<String> error = send("POST", "/api/v1/channels/bad%0Aid/start?dry_run=false", null);
+        assertEquals(400, error.statusCode());
+        assertEquals("bad_request", new ObjectMapper().readTree(error.body()).get("error").asText());
+    }
+
+    @Test
+    void requestsFromWebPagesAreRefusedBeforeAnythingChanges() throws Exception
+    {
+        FakeModelProvider provider = new FakeModelProvider();
+        mServer = startServer(null, provider);
+        String start = "POST /api/v1/channels/channel-1/start?dry_run=false";
+
+        assertEquals(403, rawStatus("GET /api/v1/status", "scanner.example.com", null));
+        assertEquals(403, rawStatus("GET /api/v1/status", "127.0.0.1.example.com", null));
+        assertEquals(403, rawStatus(start, "127.0.0.1", "Origin: https://example.com"));
+        assertEquals(403, rawStatus(start, "127.0.0.1", "Origin: null"));
+        assertFalse(provider.mutated);
+
+        assertEquals(200, rawStatus("GET /api/v1/status", "localhost", "Origin: http://localhost:3000"));
+        assertEquals(200, rawStatus("GET /api/v1/status", "[::1]", null));
+        assertEquals(200, rawStatus(start, "127.0.0.1", null));
+        assertTrue(provider.mutated);
     }
 
     @Test
@@ -175,6 +225,22 @@ class LocalControlApiServerTest
         }
 
         return mClient.send(requestBuilder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /**
+     * Sends a request with the headers a browser would set and Java's HTTP client refuses to.
+     */
+    private int rawStatus(String request, String host, String header) throws IOException
+    {
+        try(Socket socket = new Socket("127.0.0.1", mServer.getPort()))
+        {
+            socket.setSoTimeout(5000);
+            String text = request + " HTTP/1.1\r\nHost: " + host + ":" + mServer.getPort() + "\r\nContent-Length: 0\r\n" +
+                (header == null ? "" : header + "\r\n") + "Connection: close\r\n\r\n";
+            socket.getOutputStream().write(text.getBytes(StandardCharsets.UTF_8));
+            String response = new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return Integer.parseInt(response.split(" ")[1]);
+        }
     }
 
     private static class FakeModelProvider implements LocalControlApiModelProvider

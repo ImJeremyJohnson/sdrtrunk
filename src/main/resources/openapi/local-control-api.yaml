@@ -7,6 +7,8 @@ info:
     application models plus dry-run-capable runtime channel start/stop controls
     while preserving the safety model: localhost binding, token-gated API
     surfaces, validation before mutation, audit records, and no secret leakage.
+    Every path answers 403 when the Host header is not a loopback name, or when a
+    browser sends an Origin that is not one.
 servers:
   - url: http://127.0.0.1:9997
     description: Default local API listener when explicitly enabled

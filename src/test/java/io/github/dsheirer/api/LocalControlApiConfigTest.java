@@ -39,6 +39,20 @@ class LocalControlApiConfigTest
     }
 
     @Test
+    void onlyLoopbackHostsAreAccepted()
+    {
+        for(String host : new String[]{"127.0.0.1", "127.0.0.2", "::1", "localhost"})
+        {
+            assertTrue(new LocalControlApiConfig(true, host, 0, null).isLoopbackOnly(), host);
+        }
+
+        for(String host : new String[]{"0.0.0.0", "::", "192.168.1.10"})
+        {
+            assertFalse(new LocalControlApiConfig(true, host, 0, null).isLoopbackOnly(), host);
+        }
+    }
+
+    @Test
     void tokenIsNotExposedInStringRepresentation()
     {
         LocalControlApiConfig config = new LocalControlApiConfig(true, "127.0.0.1", 0, "super-secret-token");
