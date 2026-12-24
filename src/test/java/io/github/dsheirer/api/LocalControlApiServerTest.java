@@ -120,9 +120,11 @@ class LocalControlApiServerTest
         assertEquals(403, rawStatus("GET /api/v1/status", "127.0.0.1.example.com", null));
         assertEquals(403, rawStatus(start, "127.0.0.1", "Origin: https://example.com"));
         assertEquals(403, rawStatus(start, "127.0.0.1", "Origin: null"));
+        assertEquals(403, rawStatus(start, "localhost", "Origin: http://localhost:1"));
+        assertEquals(403, rawStatus(start, "localhost", "Origin: http://localhost"));
         assertFalse(provider.mutated);
 
-        assertEquals(200, rawStatus("GET /api/v1/status", "localhost", "Origin: http://localhost:3000"));
+        assertEquals(200, rawStatus("GET /api/v1/status", "localhost", "Origin: http://localhost:" + mServer.getPort()));
         assertEquals(200, rawStatus("GET /api/v1/status", "[::1]", null));
         assertEquals(200, rawStatus(start, "127.0.0.1", null));
         assertTrue(provider.mutated);

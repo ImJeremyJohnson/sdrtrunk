@@ -144,20 +144,21 @@ public class LocalControlApiServer
 
     /**
      * Refuses requests that a web page in a local browser sends here: through a host name that was pointed at this
-     * machine (DNS rebinding), or directly from another site, which the browser marks with that site's origin.
+     * machine (DNS rebinding), or directly from another site, which the browser marks with that site's origin. A page
+     * served by another program on this machine is another site too, because its port differs.
      */
     private boolean isLocalRequest(HttpExchange exchange)
     {
         String host = exchange.getRequestHeaders().getFirst("Host");
         String origin = exchange.getRequestHeaders().getFirst("Origin");
-        return host != null && isLocalAuthority("http://" + host) && (origin == null || isLocalAuthority(origin));
+        return host != null && isLocalAuthority(host) && (origin == null || origin.equalsIgnoreCase("http://" + host));
     }
 
-    private boolean isLocalAuthority(String uri)
+    private boolean isLocalAuthority(String authority)
     {
         try
         {
-            String host = new URI(uri).getHost();
+            String host = new URI("http://" + authority).getHost();
             return host != null && (host.equalsIgnoreCase("localhost") || host.equals("[::1]") ||
                 host.matches("127(\\.\\d{1,3}){3}") || host.equalsIgnoreCase(mConfig.getHost()));
         }
