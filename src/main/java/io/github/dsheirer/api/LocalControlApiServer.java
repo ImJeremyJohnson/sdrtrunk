@@ -144,14 +144,17 @@ public class LocalControlApiServer
 
     /**
      * Refuses requests that a web page in a local browser sends here: through a host name that was pointed at this
-     * machine (DNS rebinding), or directly from another site, which the browser marks with that site's origin. A page
-     * served by another program on this machine is another site too, because its port differs.
+     * machine (DNS rebinding), or directly from a page with another origin. That includes a page served by another
+     * program on this machine, because its port differs. A browser sends Origin with every POST, but not with a plain
+     * GET such as an image. Current browsers mark those with Sec-Fetch-Site; older ones don't, and such a GET passes.
      */
     private boolean isLocalRequest(HttpExchange exchange)
     {
         String host = exchange.getRequestHeaders().getFirst("Host");
         String origin = exchange.getRequestHeaders().getFirst("Origin");
-        return host != null && isLocalAuthority(host) && (origin == null || origin.equalsIgnoreCase("http://" + host));
+        String site = exchange.getRequestHeaders().getFirst("Sec-Fetch-Site");
+        return host != null && isLocalAuthority(host) && (origin == null || origin.equalsIgnoreCase("http://" + host)) &&
+            (site == null || site.equals("same-origin") || site.equals("none"));
     }
 
     private boolean isLocalAuthority(String authority)

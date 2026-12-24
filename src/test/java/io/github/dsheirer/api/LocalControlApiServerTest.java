@@ -122,9 +122,13 @@ class LocalControlApiServerTest
         assertEquals(403, rawStatus(start, "127.0.0.1", "Origin: null"));
         assertEquals(403, rawStatus(start, "localhost", "Origin: http://localhost:1"));
         assertEquals(403, rawStatus(start, "localhost", "Origin: http://localhost"));
+        assertEquals(403, rawStatus("GET /api/v1/channels", "127.0.0.1", "Sec-Fetch-Site: cross-site"));
+        assertEquals(403, rawStatus("GET /api/v1/channels", "127.0.0.1", "Sec-Fetch-Site: same-site"));
         assertFalse(provider.mutated);
 
         assertEquals(200, rawStatus("GET /api/v1/status", "localhost", "Origin: http://localhost:" + mServer.getPort()));
+        assertEquals(200, rawStatus("GET /api/v1/status", "localhost", "Sec-Fetch-Site: same-origin"));
+        assertEquals(200, rawStatus("GET /api/v1/status", "localhost", "Sec-Fetch-Site: none"));
         assertEquals(200, rawStatus("GET /api/v1/status", "[::1]", null));
         assertEquals(200, rawStatus(start, "127.0.0.1", null));
         assertTrue(provider.mutated);

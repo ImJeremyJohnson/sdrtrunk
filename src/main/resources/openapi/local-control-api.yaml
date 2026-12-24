@@ -8,7 +8,7 @@ info:
     while preserving the safety model: localhost binding, token-gated API
     surfaces, validation before mutation, audit records, and no secret leakage.
     Every path answers 403 when the Host header is not a loopback name, or when a
-    browser sends an Origin other than the API's own address.
+    browser sends the request from a page other than the API's own.
 servers:
   - url: http://127.0.0.1:9997
     description: Default local API listener when explicitly enabled
@@ -28,6 +28,8 @@ paths:
                 $ref: '#/components/schemas/StatusResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
   /api/v1/channels:
@@ -53,6 +55,8 @@ paths:
                           $ref: '#/components/schemas/Channel'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/channels/{channelId}/{action}:
     post:
       summary: Dry-run or apply a runtime channel start/stop action
@@ -88,6 +92,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
   /api/v1/aliases:
@@ -113,6 +119,8 @@ paths:
                           $ref: '#/components/schemas/AliasList'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/tuners:
     get:
       summary: List discovered tuners
@@ -136,6 +144,8 @@ paths:
                           $ref: '#/components/schemas/Tuner'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/broadcasts:
     get:
       summary: List broadcast configurations with secrets redacted
@@ -159,6 +169,8 @@ paths:
                           $ref: '#/components/schemas/BroadcastConfiguration'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/runtime:
     get:
       summary: Get aggregate runtime summary counts
@@ -172,6 +184,8 @@ paths:
                 $ref: '#/components/schemas/RuntimeSummary'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/audit:
     get:
       summary: List local control API audit records for applied mutations
@@ -195,6 +209,8 @@ paths:
                           $ref: '#/components/schemas/AuditRecord'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
   /api/v1/openapi.yaml:
     get:
       summary: Get this OpenAPI document
@@ -208,6 +224,8 @@ paths:
             application/yaml:
               schema:
                 type: string
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '405':
           $ref: '#/components/responses/MethodNotAllowed'
 components:
@@ -238,6 +256,12 @@ components:
   responses:
     Unauthorized:
       description: Missing or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Forbidden:
+      description: Host is not a loopback name, or a browser sent the request from another page
       content:
         application/json:
           schema:
