@@ -20,11 +20,15 @@ package io.github.dsheirer.api;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.concurrent.ExecutorService;
@@ -48,6 +52,7 @@ public class LocalControlApiServer
     private static final String BROADCASTS_PATH = "/api/v1/broadcasts";
     private static final String RUNTIME_PATH = "/api/v1/runtime";
     private static final String AUDIT_PATH = "/api/v1/audit";
+    private static final String BEARER_PREFIX = "Bearer ";
     private static final int DEFAULT_LIMIT = 100;
     private static final int MAX_LIMIT = 1000;
 
@@ -90,25 +95,28 @@ public class LocalControlApiServer
             return;
         }
 
-        if(!mConfig.isLoopbackOnly())
+        //Resolve the host once and bind that address, so the address that was checked is the address that is used
+        InetAddress host = mConfig.resolveLoopbackHost();
+
+        if(host == null)
         {
             throw new IOException("Local control API refused to bind non-loopback host: " + mConfig.getHost());
         }
 
-        InetSocketAddress address = new InetSocketAddress(mConfig.getHost(), mConfig.getPort());
+        InetSocketAddress address = new InetSocketAddress(host, mConfig.getPort());
         mServer = HttpServer.create(address, 0);
-        mServer.createContext(STATUS_PATH, this::handleStatus);
-        mServer.createContext(OPENAPI_PATH, this::handleOpenApi);
-        mServer.createContext(CHANNELS_PATH, this::handleChannels);
-        mServer.createContext(ALIASES_PATH, exchange -> handleModelResponse(exchange,
+        addContext(STATUS_PATH, this::handleStatus);
+        addContext(OPENAPI_PATH, this::handleOpenApi);
+        addContext(CHANNELS_PATH, this::handleChannels);
+        addContext(ALIASES_PATH, exchange -> handleModelResponse(exchange,
             () -> mModelProvider.getAliases(getLimit(exchange), getOffset(exchange))));
-        mServer.createContext(TUNERS_PATH, exchange -> handleModelResponse(exchange,
+        addContext(TUNERS_PATH, exchange -> handleModelResponse(exchange,
             () -> mModelProvider.getTuners(getLimit(exchange), getOffset(exchange))));
-        mServer.createContext(BROADCASTS_PATH, exchange -> handleModelResponse(exchange,
+        addContext(BROADCASTS_PATH, exchange -> handleModelResponse(exchange,
             () -> mModelProvider.getBroadcasts(getLimit(exchange), getOffset(exchange))));
-        mServer.createContext(RUNTIME_PATH, exchange -> handleModelResponse(exchange,
+        addContext(RUNTIME_PATH, exchange -> handleModelResponse(exchange,
             () -> mModelProvider.getRuntimeSummary()));
-        mServer.createContext(AUDIT_PATH, exchange -> handleModelResponse(exchange,
+        addContext(AUDIT_PATH, exchange -> handleModelResponse(exchange,
             () -> mModelProvider.getAuditRecords(getLimit(exchange), getOffset(exchange))));
         mExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread thread = new Thread(r, "sdrtrunk-local-control-api");
@@ -118,6 +126,50 @@ public class LocalControlApiServer
         mServer.setExecutor(mExecutor);
         mServer.start();
         mLog.info("Local control API listening on http://" + mConfig.getHost() + ":" + getPort());
+    }
+
+    private void addContext(String path, HttpHandler handler)
+    {
+        mServer.createContext(path, exchange -> {
+            if(isLocalRequest(exchange))
+            {
+                handler.handle(exchange);
+            }
+            else
+            {
+                send(exchange, 403, "application/json", "{\"error\":\"forbidden\",\"message\":\"Only local clients can use this API\"}");
+            }
+        });
+    }
+
+    /**
+     * Refuses requests that a web page in a local browser sends here: through a host name that was pointed at this
+     * machine (DNS rebinding), or directly from a page with another origin. That includes a page served by another
+     * program on this machine, because its port differs. A browser sends Origin with every POST, but not with a plain
+     * GET such as an image. Current browsers mark those with Sec-Fetch-Site, but older ones don't, and none do when the
+     * configured host is a custom name. Such a GET passes. It changes nothing, and the page can't read the answer.
+     */
+    private boolean isLocalRequest(HttpExchange exchange)
+    {
+        String host = exchange.getRequestHeaders().getFirst("Host");
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        String site = exchange.getRequestHeaders().getFirst("Sec-Fetch-Site");
+        return host != null && isLocalAuthority(host) && (origin == null || origin.equalsIgnoreCase("http://" + host)) &&
+            (site == null || site.equals("same-origin") || site.equals("none"));
+    }
+
+    private boolean isLocalAuthority(String authority)
+    {
+        try
+        {
+            String host = new URI("http://" + authority).getHost();
+            return host != null && (host.equalsIgnoreCase("localhost") || host.equals("[::1]") ||
+                host.matches("127(\\.\\d{1,3}){3}") || host.equalsIgnoreCase(mConfig.getHost()));
+        }
+        catch(URISyntaxException use)
+        {
+            return false;
+        }
     }
 
     public synchronized void stop()
@@ -162,10 +214,10 @@ public class LocalControlApiServer
         long uptimeSeconds = Math.max(0, Instant.now().getEpochSecond() - mStartedAt.getEpochSecond());
         String json = "{" +
             "\"status\":\"ok\"," +
-            "\"application\":\"" + escape(mApplicationNameSupplier.get()) + "\"," +
+            "\"application\":" + quote(mApplicationNameSupplier.get()) + "," +
             "\"apiEnabled\":true," +
             "\"readOnly\":false," +
-            "\"host\":\"" + escape(mConfig.getHost()) + "\"," +
+            "\"host\":" + quote(mConfig.getHost()) + "," +
             "\"port\":" + getPort() + "," +
             "\"tokenConfigured\":" + mConfig.hasToken() + "," +
             "\"startedAt\":\"" + mStartedAt + "\"," +
@@ -232,7 +284,7 @@ public class LocalControlApiServer
         }
         catch(IllegalArgumentException iae)
         {
-            send(exchange, 400, "application/json", "{\"error\":\"bad_request\",\"message\":\"" + escape(iae.getMessage()) + "\"}");
+            send(exchange, 400, "application/json", "{\"error\":\"bad_request\",\"message\":" + quote(iae.getMessage()) + "}");
         }
     }
 
@@ -256,7 +308,7 @@ public class LocalControlApiServer
         }
         catch(IllegalArgumentException iae)
         {
-            send(exchange, 400, "application/json", "{\"error\":\"bad_request\",\"message\":\"" + escape(iae.getMessage()) + "\"}");
+            send(exchange, 400, "application/json", "{\"error\":\"bad_request\",\"message\":" + quote(iae.getMessage()) + "}");
         }
     }
 
@@ -364,12 +416,13 @@ public class LocalControlApiServer
         }
 
         String authorization = exchange.getRequestHeaders().getFirst("Authorization");
-        if(authorization == null || !authorization.startsWith("Bearer "))
+        //Authentication scheme names are case-insensitive (RFC 9110, section 11.1)
+        if(authorization == null || !authorization.regionMatches(true, 0, BEARER_PREFIX, 0, BEARER_PREFIX.length()))
         {
             return false;
         }
 
-        return mConfig.matchesToken(authorization.substring("Bearer ".length()));
+        return mConfig.matchesToken(authorization.substring(BEARER_PREFIX.length()));
     }
 
     private String loadOpenApiDocument() throws IOException
@@ -398,13 +451,11 @@ public class LocalControlApiServer
         }
     }
 
-    private String escape(String value)
+    /**
+     * Quotes a value as a JSON string, with every character JSON requires escaped.
+     */
+    private String quote(String value) throws IOException
     {
-        if(value == null)
-        {
-            return "";
-        }
-
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+        return mObjectMapper.writeValueAsString(value == null ? "" : value);
     }
 }

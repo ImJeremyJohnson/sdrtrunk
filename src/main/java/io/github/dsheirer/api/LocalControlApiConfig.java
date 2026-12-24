@@ -21,6 +21,8 @@ package io.github.dsheirer.api;
 import io.github.dsheirer.properties.SystemProperties;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 
 /**
  * Configuration for the local sdrtrunk control API.
@@ -116,18 +118,30 @@ public class LocalControlApiConfig
 
     boolean matchesToken(String token)
     {
-        return hasToken() && mToken.equals(token);
+        //Constant-time comparison, so response timing reveals nothing about how much of the token matched
+        return hasToken() && token != null && MessageDigest.isEqual(mToken.getBytes(StandardCharsets.UTF_8),
+            token.getBytes(StandardCharsets.UTF_8));
     }
 
     public boolean isLoopbackOnly()
     {
+        return resolveLoopbackHost() != null;
+    }
+
+    /**
+     * Resolves the configured host.
+     * @return the address to bind, or null when the host is unknown or is not a loopback address.
+     */
+    InetAddress resolveLoopbackHost()
+    {
         try
         {
-            return InetAddress.getByName(mHost).isLoopbackAddress();
+            InetAddress address = InetAddress.getByName(mHost);
+            return address.isLoopbackAddress() ? address : null;
         }
         catch(UnknownHostException uhe)
         {
-            return false;
+            return null;
         }
     }
 
